@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, Kpi, KpiGrid } from "@/components/ui/card";
 import { Pills } from "@/components/ui/tabs";
 import { Table, TD, TH } from "@/components/ui/table";
+import { useLiveRows } from "@/lib/live-rows";
 import type { FeatureConfig } from "@/lib/types";
 import { cn, isNumericCell } from "@/lib/utils";
 
@@ -17,7 +18,9 @@ import { cn, isNumericCell } from "@/lib/utils";
  * KPIs, status filter, table, and a detail panel with the next-step actions.
  */
 export function RecordListPage({ config, crumbs, accent = "brand" }: { config: FeatureConfig; crumbs: Crumb[]; accent?: "brand" | "plat" }) {
-  const { columns, rows } = config;
+  const { columns } = config;
+  const live = useLiveRows(config.module, config.slug);
+  const rows = live.rows ?? config.rows;
   const statusOf = (r: string[]) => r[r.length - 1];
   const statuses = useMemo(() => ["All", ...Array.from(new Set(rows.map(statusOf)))], [rows]);
   const [filter, setFilter] = useState("All");
@@ -44,7 +47,9 @@ export function RecordListPage({ config, crumbs, accent = "brand" }: { config: F
 
       {config.flow ? <FlowStrip flow={config.flow[0]} step={config.flow[1]} /> : null}
 
-      {config.kpis.length ? (
+      {live.error ? <p role="alert" className="rounded-lg bg-red-50 px-3 py-2.5 text-[13px] text-red-800">{live.error}</p> : null}
+
+      {config.kpis.length && !live.rows ? (
         <KpiGrid>
           {config.kpis.map((k) => (
             <Kpi key={k.label} label={k.label} value={k.value} />
@@ -75,7 +80,7 @@ export function RecordListPage({ config, crumbs, accent = "brand" }: { config: F
               {visible.map(({ r, i }) => {
                 const on = current?.i === i;
                 return (
-                  <tr key={r[0]} className={on ? (accent === "plat" ? "bg-plat-50" : "bg-brand-50") : undefined}>
+                  <tr key={`${r[0]}-${i}`} className={on ? (accent === "plat" ? "bg-plat-50" : "bg-brand-50") : undefined}>
                     <TD>
                       <button type="button" aria-pressed={on} onClick={() => setSelected(i)} className={cn("py-1 text-left font-semibold", accent === "plat" ? "text-violet-700" : "text-brand-700")}>
                         {r[0]}

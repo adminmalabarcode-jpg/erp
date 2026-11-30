@@ -1,5 +1,6 @@
 import { Bell, ChevronDown } from "lucide-react";
 import { SearchBox } from "@/components/ui/form";
+import { SessionChip } from "./session-chip";
 
 /** Top bar: tenant / company / branch switcher, global search, notifications, user (plan §14.2). */
 export function Topbar({ context = ["ABC Clothing Pvt Ltd", "Kochi Branch"], initials = "AR", platform = false }: { context?: string[]; initials?: string; platform?: boolean }) {
@@ -20,9 +21,7 @@ export function Topbar({ context = ["ABC Clothing Pvt Ltd", "Kochi Branch"], ini
         <Bell size={20} aria-hidden="true" />
         <span className="absolute top-2 right-2.5 h-2 w-2 rounded-full bg-red-600" />
       </button>
-      <div className={platform ? "flex h-9 w-9 items-center justify-center rounded-full bg-violet-100 text-[13px] font-semibold text-violet-900" : "flex h-9 w-9 items-center justify-center rounded-full bg-brand-100 text-[13px] font-semibold text-navy-800"}>
-        {initials}
-      </div>
+      <SessionChip fallbackInitials={initials} platform={platform} />
     </header>
   );
 }

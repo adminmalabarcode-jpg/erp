@@ -47,6 +47,8 @@ jobs:
         run: npm run build
         env:
           PAGES_BASE_PATH: /${{ github.event.repository.name }}
+          # Set the repository variable ERP_API_URL (e.g. https://api.example.com) to use real data; empty = sample data.
+          NEXT_PUBLIC_API_URL: ${{ vars.ERP_API_URL }}
           NEXT_TELEMETRY_DISABLED: 1
 
       - name: Keep the built site as a download
