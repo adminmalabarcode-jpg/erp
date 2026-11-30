@@ -5,13 +5,13 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
-from app.api.common import page, row
+from app.api.common import page, plain, row
 from app.core.deps import Ctx, need
 from app.core.errors import NotFound
-from app.models import Branch, Company, ItemUnit, ItemVariant, Party, Unit, Warehouse
+from app.models import Branch, Company, ItemUnit, ItemVariant, JournalEntry, JournalLine, Party, Unit, Warehouse
 from app.services import items as svc
 from app.services.common import audit
-from app.services.ledger import party_balance
+from app.services.ledger import account_by_key, party_balance
 
 router = APIRouter(tags=["master data"])
 
@@ -158,6 +158,28 @@ def list_parties(kind: str | None = None, q: str | None = None, ctx: Ctx = Depen
         bal = party_balance(ctx.db, ctx.company_id, p.id, "AR" if p.kind != "supplier" else "GRNI")
         out.append(row(p, "id", "code", "name", "kind", "gstin", "phone", "credit_limit", "payment_terms_days", balance=bal))
     return out
+
+
+@router.get("/parties/{party_id}/ledger")
+def party_ledger(party_id: uuid.UUID, ctx: Ctx = Depends(need("parties.view"))) -> dict:
+    """Statement for one party: receivable lines for a customer, payable lines (received-not-invoiced + payables) for a supplier."""
+    p = ctx.db.get(Party, party_id)
+    if p is None:
+        raise NotFound("Party")
+    supplier = p.kind == "supplier"
+    keys = ["GRNI", "AP"] if supplier else ["AR"]
+    accounts = [account_by_key(ctx.db, ctx.company_id, k).id for k in keys]
+    lines = ctx.db.execute(
+        select(JournalLine, JournalEntry).join(JournalEntry, JournalEntry.id == JournalLine.entry_id)
+        .where(JournalLine.party_id == p.id, JournalLine.account_id.in_(accounts))
+        .order_by(JournalEntry.entry_date, JournalEntry.number)
+    ).all()
+    running = Decimal("0")
+    out = []
+    for l, e in lines:
+        running += (l.credit - l.debit) if supplier else (l.debit - l.credit)
+        out.append(plain({"date": e.entry_date, "number": e.number, "narration": e.narration, "source_type": e.source_type, "debit": l.debit, "credit": l.credit, "balance": running}))
+    return plain({"party": row(p, "id", "code", "name", "kind", "gstin", "phone", "credit_limit", "payment_terms_days"), "balance": running, "lines": out})
 
 
 @router.post("/parties", status_code=201)

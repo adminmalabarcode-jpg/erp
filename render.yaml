@@ -1,0 +1,35 @@
+# One-click hosting on Render: Dashboard → New → Blueprint → pick this repository.
+# Creates the API (Docker) and a PostgreSQL database. The free plans sleep when idle and the free database
+# expires after 30 days, so upgrade both plans before real use.
+services:
+  - type: web
+    name: erp-api
+    runtime: docker
+    rootDir: apps/api
+    plan: free
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: ERP_DATABASE_URL
+        fromDatabase:
+          name: erp-db
+          property: connectionString
+      - key: ERP_JWT_SECRET
+        generateValue: true
+      - key: ERP_PLATFORM_KEY
+        generateValue: true
+      - key: ERP_ENVIRONMENT
+        value: production
+      - key: ERP_CORS_ORIGINS
+        value: '["https://adminmalabarcode-jpg.github.io"]'
+      - key: ERP_SEED_DEMO
+        value: "true"
+      # Password for the demo users (anil@abcretail.in, meera@abcretail.in). Render asks for it; 12+ characters.
+      - key: ERP_SEED_PASSWORD
+        sync: false
+
+databases:
+  - name: erp-db
+    plan: free
+    databaseName: erp
+    user: erp_app

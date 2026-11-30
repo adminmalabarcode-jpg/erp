@@ -20,6 +20,10 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _safe_in_production(self) -> "Settings":
+        # Hosting providers hand out plain postgres:// URLs; use the psycopg 3 driver for them.
+        for prefix in ("postgres://", "postgresql://"):
+            if self.database_url.startswith(prefix):
+                self.database_url = "postgresql+psycopg://" + self.database_url[len(prefix):]
         if self.environment == "production" and (self.jwt_secret == "dev-only-change-me" or len(self.jwt_secret) < 32):
             raise ValueError("Set ERP_JWT_SECRET to a random value of at least 32 characters in production")
         return self

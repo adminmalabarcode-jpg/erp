@@ -122,6 +122,24 @@ def receipt(body: ReceiptIn, ctx: Ctx = Depends(need("sales.post"))) -> dict:
     return {"journal_number": number}
 
 
+@router.get("/sales/receipts", tags=["sales"])
+def list_receipts(limit: int = Query(50, le=200), ctx: Ctx = Depends(need("sales.view"))) -> list[dict]:
+    entries = ctx.db.scalars(select(JournalEntry).where(JournalEntry.company_id == ctx.company_id, JournalEntry.source_type == "receipt")
+                             .order_by(JournalEntry.entry_date.desc(), JournalEntry.number.desc()).limit(limit)).all()
+    if not entries:
+        return []
+    lines = ctx.db.execute(select(JournalLine, Account).join(Account, Account.id == JournalLine.account_id).where(JournalLine.entry_id.in_([e.id for e in entries]))).all()
+    names = {p.id: p.name for p in ctx.db.scalars(select(Party).where(Party.id.in_({l.party_id for l, _ in lines if l.party_id})))}
+    out = []
+    for e in entries:
+        mine = [(l, a) for l, a in lines if l.entry_id == e.id]
+        paid_in = next(((l, a) for l, a in mine if l.debit > 0), None)
+        party = next((l.party_id for l, _ in mine if l.party_id), None)
+        out.append(plain({"id": e.id, "number": e.number, "date": e.entry_date, "status": e.status, "customer_id": party, "customer": names.get(party),
+                          "mode": "Cash" if paid_in and paid_in[1].system_key == "CASH" else "Bank", "amount": paid_in[0].debit if paid_in else Decimal("0")}))
+    return out
+
+
 # ---- purchase ----------------------------------------------------------------
 
 class GrnLineIn(BaseModel):
@@ -154,7 +172,14 @@ def create_grn(body: GrnIn, ctx: Ctx = Depends(need("purchase.create"))) -> dict
 
 @router.get("/purchase/grns", tags=["purchase"])
 def list_grns(ctx: Ctx = Depends(need("purchase.view"))) -> list[dict]:
-    return [row(g, "id", "number", "status", "receipt_date", "supplier_id", "total_cost") for g in ctx.db.scalars(select(GoodsReceipt).where(GoodsReceipt.company_id == ctx.company_id).order_by(GoodsReceipt.created_at.desc()).limit(200))]
+    grns = ctx.db.scalars(select(GoodsReceipt).where(GoodsReceipt.company_id == ctx.company_id).order_by(GoodsReceipt.created_at.desc()).limit(200)).all()
+    ids = [g.id for g in grns]
+    qty = {gid: (rec, rej) for gid, rec, rej in ctx.db.execute(
+        select(GoodsReceiptLine.grn_id, func.sum(GoodsReceiptLine.quantity * GoodsReceiptLine.factor), func.sum(GoodsReceiptLine.rejected_qty * GoodsReceiptLine.factor))
+        .where(GoodsReceiptLine.grn_id.in_(ids)).group_by(GoodsReceiptLine.grn_id))} if ids else {}
+    names = {p.id: p.name for p in ctx.db.scalars(select(Party).where(Party.id.in_({g.supplier_id for g in grns})))} if grns else {}
+    return [row(g, "id", "number", "status", "receipt_date", "supplier_id", "supplier_ref", "total_cost", supplier=names.get(g.supplier_id),
+                received_qty=qty.get(g.id, (0, 0))[0], rejected_qty=qty.get(g.id, (0, 0))[1]) for g in grns]
 
 
 @router.post("/purchase/grns/{grn_id}/post", tags=["purchase"])
@@ -222,6 +247,30 @@ def manual_journal(body: JournalIn, ctx: Ctx = Depends(need("finance.journal")))
     entry = post_journal(ctx, company_id=ctx.company_id, on=body.entry_date, narration=body.narration, source_type="manual", source_id=None,
                          legs=[Leg(l.account_id, debit=l.debit, credit=l.credit) for l in body.lines])
     return row(entry, "id", "number", "entry_date", "status")
+
+
+@router.get("/finance/journals", tags=["finance"])
+def list_journals(source_type: str | None = None, limit: int = Query(50, le=200), offset: int = 0, ctx: Ctx = Depends(need("finance.view"))) -> dict:
+    stmt = select(JournalEntry).where(JournalEntry.company_id == ctx.company_id)
+    if source_type:
+        stmt = stmt.where(JournalEntry.source_type == source_type)
+    total = ctx.db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+    entries = ctx.db.scalars(stmt.order_by(JournalEntry.entry_date.desc(), JournalEntry.number.desc()).limit(limit).offset(offset)).all()
+    ids = [e.id for e in entries]
+    sums = {eid: (dr, cr) for eid, dr, cr in ctx.db.execute(
+        select(JournalLine.entry_id, func.sum(JournalLine.debit), func.sum(JournalLine.credit)).where(JournalLine.entry_id.in_(ids)).group_by(JournalLine.entry_id))} if ids else {}
+    return page(total, [row(e, "id", "number", "entry_date", "narration", "source_type", "status", "reversal_of_id",
+                            debit=sums.get(e.id, (0, 0))[0], credit=sums.get(e.id, (0, 0))[1]) for e in entries], limit, offset)
+
+
+@router.get("/finance/journals/{entry_id}", tags=["finance"])
+def get_journal(entry_id: uuid.UUID, ctx: Ctx = Depends(need("finance.view"))) -> dict:
+    entry = ctx.db.get(JournalEntry, entry_id)
+    if entry is None or entry.company_id != ctx.company_id:
+        raise NotFound("Journal")
+    lines = ctx.db.execute(select(JournalLine, Account).join(Account, Account.id == JournalLine.account_id).where(JournalLine.entry_id == entry.id)).all()
+    return row(entry, "id", "number", "entry_date", "narration", "source_type", "status", "reversal_of_id",
+               lines=[plain({"account_code": a.code, "account": a.name, "party_id": l.party_id, "debit": l.debit, "credit": l.credit}) for l, a in lines])
 
 
 class ReverseIn(BaseModel):
