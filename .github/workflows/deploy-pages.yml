@@ -1,4 +1,4 @@
-name: Deploy web app to GitHub Pages
+name: Build web app and deploy to GitHub Pages
 
 on:
   push:
@@ -17,6 +17,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      pages_enabled: ${{ steps.pages.outputs.enabled }}
     steps:
       - uses: actions/checkout@v4
 
@@ -24,9 +26,19 @@ jobs:
         with:
           node-version: 22
 
-      - name: Configure Pages
+      # Pages may not be switched on yet (private repos need a paid plan).
+      # The build still runs so every push is checked; deploy only happens when Pages is on.
+      - name: Check whether GitHub Pages is enabled
         id: pages
-        uses: actions/configure-pages@v5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/${{ github.repository }}/pages" --silent 2>/dev/null; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::GitHub Pages is not enabled for this repository – building only. Enable it in Settings → Pages → Source: GitHub Actions."
+          fi
 
       - name: Install dependencies
         run: npm install --no-audit --no-fund
@@ -34,15 +46,24 @@ jobs:
       - name: Build static site (also type-checks)
         run: npm run build
         env:
-          PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          PAGES_BASE_PATH: /${{ github.event.repository.name }}
           NEXT_TELEMETRY_DISABLED: 1
 
-      - uses: actions/upload-pages-artifact@v3
+      - name: Keep the built site as a download
+        uses: actions/upload-artifact@v4
+        with:
+          name: erp-web-site
+          path: apps/web/out
+
+      - name: Prepare Pages artifact
+        if: steps.pages.outputs.enabled == 'true'
+        uses: actions/upload-pages-artifact@v3
         with:
           path: apps/web/out
 
   deploy:
     needs: build
+    if: needs.build.outputs.pages_enabled == 'true'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
