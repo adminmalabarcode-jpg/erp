@@ -99,7 +99,7 @@ export function RecordListPage({ config, crumbs, accent = "brand" }: { config: F
               })}
             </tbody>
           </Table>
-          {visible.length === 0 ? <p className="px-4 py-7 text-center text-[13px] text-muted">Nothing with this status. Choose another filter.</p> : null}
+          {visible.length === 0 ? <p className="px-4 py-7 text-center text-[13px] text-muted">{rows.length === 0 ? "Nothing here yet." : "Nothing with this status. Choose another filter."}</p> : null}
         </Card>
 
         {current ? (
@@ -118,7 +118,7 @@ export function RecordListPage({ config, crumbs, accent = "brand" }: { config: F
                   <dd className="font-semibold">{current.r[ci + 1]}</dd>
                 </div>
               ))}
-              {config.extra.map((x) => (
+              {(live.rows ? [] : config.extra).map((x) => (
                 <div key={x.label} className="contents">
                   <dt className="text-muted">{x.label}</dt>
                   <dd className="font-semibold">{x.value}</dd>

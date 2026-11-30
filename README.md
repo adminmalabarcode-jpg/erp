@@ -5,7 +5,8 @@ This repository follows the *Universal ERP – Master Project Plan* (v1.0).
 
 **Current status:** Phase 2 – Next.js frontend (`apps/web`) plus a FastAPI + PostgreSQL backend (`apps/api`) with tenant
 row-level security, auth, items/barcodes, GRN and sales posting (stock + journals), POS checkout and a trial balance.
-Signed in, the POS, Stock on hand and Items screens use real data; every other screen still shows sample data.
+Signed in, these screens use real data: dashboard figures, POS, Stock on hand, Items, Sales invoices, Receipts, GRNs,
+Journals, and Customers/Suppliers with their ledger statements. The rest still shows sample data.
 Without an API address the web app runs on sample data only (that is what the GitHub Pages preview shows).
 
 ## Run it
@@ -35,9 +36,14 @@ NEXT_PUBLIC_API_URL=http://localhost:8000 npm run dev   # then sign in at /login
 GitHub Pages at `https://adminmalabarcode-jpg.github.io/erp/`.
 
 One-time setup: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-GitHub Pages only hosts the static frontend. To use real data there, host the API somewhere (any Docker host with
-PostgreSQL), add the Pages address to `ERP_CORS_ORIGINS`, and set the repository variable **`ERP_API_URL`**
-(Settings → Secrets and variables → Actions → Variables) to the API address.
+GitHub Pages only hosts the static frontend. To use real data there:
+
+1. **Host the API.** On [Render](https://render.com): New → Blueprint → choose this repository. `render.yaml` creates
+   the API and a PostgreSQL database, generates the secrets, and asks for `ERP_SEED_PASSWORD` (12+ characters, the
+   demo users' password). Any other Docker host with PostgreSQL works too.
+2. **Point the web app at it.** Settings → Secrets and variables → Actions → Variables → add **`ERP_API_URL`** with the
+   API address (e.g. `https://erp-api.onrender.com`), then re-run the Pages workflow.
+3. Open `/erp/login/` and sign in with account `abc-retail`, `anil@abcretail.in` and the password you chose.
 Pages on a private repository needs a paid GitHub plan; otherwise make the repository public.
 
 ## What's inside
@@ -89,7 +95,7 @@ apps/web/                      Next.js 15 · TypeScript · Tailwind CSS 4 · Luc
 
 ## Next steps (plan §20)
 
-1. Wire the remaining screens to the API (quotations, orders, purchase orders, returns, parties, ledgers, reports).
+1. Wire the remaining screens to the API (quotations, orders, purchase orders, returns, reports).
 2. Purchase invoices with GRN matching, returns and credit notes; stock transfers and counts.
 3. Offline POS queue (the checkout is already idempotent on `client_ref`), receipt printing.
 4. Hosting: managed PostgreSQL, API container, secrets, backups; then the SaaS licensing screens on real data.

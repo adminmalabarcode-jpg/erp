@@ -21,7 +21,15 @@ from app.services.onboarding import add_user, create_tenant
 
 
 def run() -> None:
-    password = os.environ.get("ERP_SEED_PASSWORD", "Demo@12345")
+    password = os.environ.get("ERP_SEED_PASSWORD") or ""
+    if not password:
+        if os.environ.get("ERP_ENVIRONMENT") == "production":
+            print("Demo data skipped: set ERP_SEED_PASSWORD (12+ characters) to create the demo company on a public server.")
+            return
+        password = "Demo@12345"
+    if os.environ.get("ERP_ENVIRONMENT") == "production" and len(password) < 12:
+        print("Demo data skipped: ERP_SEED_PASSWORD must be at least 12 characters on a public server.")
+        return
     with SessionLocal() as db, db.begin():
         if db.scalars(select(Tenant).where(Tenant.slug == "abc-retail")).one_or_none():
             print("Tenant abc-retail already exists – nothing to do.")
@@ -61,6 +69,9 @@ def run() -> None:
         grn = psvc.create_grn(ctx, warehouse_id=main.id, supplier_id=tirupur.id, receipt_date=today, supplier_ref="TK/2211",
                               lines=[psvc.GrnLineIn(v.id, D("40"), D("410")) for v in variants(shirt)] + [psvc.GrnLineIn(v.id, D("60"), D("320")) for v in variants(polo)] + [psvc.GrnLineIn(v.id, D("30"), D("380")) for v in variants(kurti)])
         psvc.post_grn(ctx, grn)
+        counter = psvc.create_grn(ctx, warehouse_id=store.id, supplier_id=tirupur.id, receipt_date=today, supplier_ref="TK/2212",  # stock at the shop counter for POS
+                                  lines=[psvc.GrnLineIn(v.id, D("8"), D("410")) for v in variants(shirt)] + [psvc.GrnLineIn(v.id, D("12"), D("320")) for v in variants(polo)] + [psvc.GrnLineIn(v.id, D("6"), D("380")) for v in variants(kurti)])
+        psvc.post_grn(ctx, counter)
 
         inv = ssvc.create_invoice(ctx, branch_id=nt.branch.id, warehouse_id=main.id, customer_id=fashion.id, invoice_date=today, payment_mode="credit",
                                   lines=[ssvc.LineIn(variants(shirt)[0].id, D("12")), ssvc.LineIn(variants(kurti)[1].id, D("8"))])

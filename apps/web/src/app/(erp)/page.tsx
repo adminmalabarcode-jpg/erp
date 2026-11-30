@@ -4,10 +4,11 @@ import { Main, SampleNote } from "@/components/shell/main";
 import { PageHeader } from "@/components/shell/page-header";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardHeader, Kpi, KpiGrid } from "@/components/ui/card";
+import { Card, CardHeader } from "@/components/ui/card";
+import { DashboardKpis } from "@/components/screens/dashboard-kpis";
 import { Table, TD, TH } from "@/components/ui/table";
 
-// Sample data – replace with GET /api/v1/dashboard once the API exists.
+// Sample data. The top figures switch to GET /api/v1/dashboard/summary when signed in; the rest is still sample.
 const KPIS = [
   { label: "Sales today", value: "₹1,84,250", note: "▲ 12% vs yesterday", cls: "text-green-700" },
   { label: "Purchases today", value: "₹62,400", note: "2 GRNs received" },
@@ -88,11 +89,7 @@ export default function DashboardPage() {
         }
       />
 
-      <KpiGrid min={190}>
-        {KPIS.map((k) => (
-          <Kpi key={k.label} label={k.label} value={k.value} note={k.note} noteClass={k.cls} />
-        ))}
-      </KpiGrid>
+      <DashboardKpis sample={KPIS} />
 
       <div className="flex flex-wrap gap-5">
         {PIPES.map((p) => (

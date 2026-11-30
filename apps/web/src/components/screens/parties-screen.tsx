@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/card";
 import { SearchBox } from "@/components/ui/form";
 import { Tabs } from "@/components/ui/tabs";
 import { Table, TD, TH } from "@/components/ui/table";
+import { num, useApi } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 type Kind = "customers" | "suppliers";
@@ -20,7 +21,7 @@ type Detail = {
   ledger: [string, string, string, string, string][];
 };
 
-// Sample data – replace with GET /api/v1/parties?type=customer|supplier and /parties/{id}/ledger
+// Sample data, shown until someone signs in (then GET /api/v1/parties and /parties/{id}/ledger)
 const LIST: Record<Kind, Party[]> = {
   customers: [
     { name: "Fashion Hub Traders", city: "Kochi", group: "Wholesale", balance: "₹1,75,400", tag: "Near limit", tagCls: "text-amber-700" },
@@ -53,13 +54,58 @@ const DETAIL: Record<Kind, Detail> = {
   },
 };
 
+type ApiParty = { id: string; code: string; name: string; kind: string; gstin: string | null; phone: string | null; credit_limit: string | null; payment_terms_days: number; balance: string };
+type ApiStatement = { balance: string; lines: { date: string; number: string; narration: string; debit: string; credit: string; balance: string }[] };
+
+const rupees = (v: string | number) => "₹" + num(v).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+const shortDate = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
+
+/** Turn live parties into the shapes the screen already draws. */
+function liveList(parties: ApiParty[], kind: Kind): Party[] {
+  return parties.map((p) => {
+    const bal = num(p.balance);
+    const limit = num(p.credit_limit);
+    const [tag, tagCls] =
+      kind === "customers" && limit && bal > limit ? ["Over limit", "text-red-700"]
+      : kind === "customers" && limit && bal > limit * 0.8 ? ["Near limit", "text-amber-700"]
+      : bal === 0 ? [kind === "customers" ? "Nothing due" : "Paid up", "text-green-700"]
+      : ["Current", "text-green-700"];
+    return { name: p.name, city: p.code, group: p.gstin ? `GSTIN ${p.gstin}` : "No GSTIN", balance: rupees(bal), tag, tagCls };
+  });
+}
+
+function liveDetail(p: ApiParty, kind: Kind, st: ApiStatement | null): Detail {
+  const base = DETAIL[kind];
+  const bal = num(st?.balance ?? p.balance);
+  const limit = num(p.credit_limit);
+  const pct = limit ? Math.min(100, Math.round((bal / limit) * 100)) : 0;
+  return {
+    ...base,
+    code: p.code, gst: p.gstin ?? "not given", phone: p.phone ?? "no phone",
+    stats: [
+      { l: kind === "customers" ? "Outstanding" : "We owe", v: rupees(bal) },
+      { l: "Credit limit", v: limit ? rupees(limit) : "Not set" },
+      { l: "Payment terms", v: p.payment_terms_days ? `Net ${p.payment_terms_days}` : "Immediate" },
+      { l: "Entries", v: String(st?.lines.length ?? "…") },
+    ],
+    limitLabel: kind === "customers" ? "Credit used" : `Payment terms · Net ${p.payment_terms_days}`,
+    limitText: limit ? `${rupees(bal)} of ${rupees(limit)}` : "No limit set",
+    limitPct: pct, limitCls: pct > 100 ? "bg-red-600" : pct > 80 ? "bg-amber-600" : "bg-brand-600",
+    aging: [],
+    ledger: (st?.lines ?? []).map((l) => [shortDate(l.date), l.number, num(l.debit) ? rupees(l.debit) : "", num(l.credit) ? rupees(l.credit) : "", rupees(l.balance)]),
+  };
+}
+
 export function PartiesScreen({ initial }: { initial: Kind }) {
   const [kind, setKind] = useState<Kind>(initial);
   const [sel, setSel] = useState(0);
   const [tab, setTab] = useState("ledger");
-  const list = LIST[kind];
-  const party = list[Math.min(sel, list.length - 1)];
-  const d = DETAIL[kind];
+  const live = useApi<ApiParty[]>(`/parties?kind=${kind === "customers" ? "customer" : "supplier"}`);
+  const liveParty = live.data?.[Math.min(sel, live.data.length - 1)];
+  const statement = useApi<ApiStatement>(liveParty ? `/parties/${liveParty.id}/ledger` : null);
+  const list = live.data ? liveList(live.data, kind) : LIST[kind];
+  const party = list[Math.min(sel, list.length - 1)] ?? { name: "No parties yet", city: "", group: "", balance: "", tag: "", tagCls: "" };
+  const d = live.data ? (liveParty ? liveDetail(liveParty, kind, statement.data) : { ...DETAIL[kind], code: "—", gst: "—", phone: "—", stats: [], aging: [], ledger: [], limitText: "", limitPct: 0 }) : DETAIL[kind];
   const title = kind === "customers" ? "Customers" : "Suppliers";
   const initials = party.name.split(" ").map((w) => w[0]).slice(0, 2).join("");
 
@@ -88,8 +134,10 @@ export function PartiesScreen({ initial }: { initial: Kind }) {
       <div className="flex flex-wrap items-start gap-[18px]">
         <Card as="section" className="min-w-0 flex-[1_1_300px] overflow-hidden">
           <div className="p-3"><SearchBox placeholder="Search name, phone, GSTIN" className="border border-slate-300 bg-white" /></div>
+          {live.error ? <p role="alert" className="mx-3 mb-3 rounded-lg bg-red-50 px-3 py-2.5 text-[13px] text-red-800">{live.error.message}</p> : null}
+          {list.length === 0 ? <p className="px-4 py-6 text-center text-[13px] text-muted">No {kind} yet.</p> : null}
           {list.map((p, i) => (
-            <button key={p.name} type="button" aria-pressed={i === sel} onClick={() => setSel(i)} className={cn("flex w-full items-center justify-between gap-2.5 border-t border-l-[3px] border-t-slate-100 px-4 py-3 text-left", i === sel ? "border-l-brand-600 bg-brand-50" : "border-l-transparent bg-white")}>
+            <button key={`${p.name}-${i}`} type="button" aria-pressed={i === sel} onClick={() => setSel(i)} className={cn("flex w-full items-center justify-between gap-2.5 border-t border-l-[3px] border-t-slate-100 px-4 py-3 text-left", i === sel ? "border-l-brand-600 bg-brand-50" : "border-l-transparent bg-white")}>
               <span className="flex flex-col gap-0.5"><span className="text-sm font-semibold">{p.name}</span><span className="text-xs text-muted">{p.city} · {p.group}</span></span>
               <span className="flex flex-col items-end gap-0.5"><span className="text-[13px] font-bold">{p.balance}</span><span className={cn("text-[11px] font-semibold", p.tagCls)}>{p.tag}</span></span>
             </button>
@@ -118,12 +166,12 @@ export function PartiesScreen({ initial }: { initial: Kind }) {
               <div className="flex justify-between text-xs text-muted"><span>{d.limitLabel}</span><span>{d.limitText}</span></div>
               <div className="h-2 rounded-full bg-slate-100"><div className={cn("h-2 rounded-full", d.limitCls)} style={{ width: `${d.limitPct}%` }} /></div>
             </div>
-            <div className="flex flex-col gap-2">
+            {d.aging.length ? <div className="flex flex-col gap-2">
               <span className="text-[13px] font-semibold">Ageing of outstanding</span>
               <div className="grid grid-cols-4 gap-2">
                 {d.aging.map((a) => <div key={a.l} className={cn("flex flex-col gap-0.5 rounded-lg p-2.5", a.cls)}><span className="text-[11px] font-semibold text-slate-700">{a.l}</span><span className="text-sm font-bold">{a.v}</span></div>)}
               </div>
-            </div>
+            </div> : null}
           </Card>
 
           <Card className="overflow-hidden">
@@ -131,11 +179,12 @@ export function PartiesScreen({ initial }: { initial: Kind }) {
             <Table minWidth={600}>
               <thead><tr><TH>Date</TH><TH>Document</TH><TH right>Debit</TH><TH right>Credit</TH><TH right>Balance</TH></tr></thead>
               <tbody>
-                {d.ledger.map(([date, doc, dr, cr, bal]) => (
-                  <tr key={date + doc}><TD className="text-muted">{date}</TD><TD className="font-semibold text-brand-700">{doc}</TD><TD right>{dr}</TD><TD right>{cr}</TD><TD right className="font-semibold">{bal}</TD></tr>
+                {d.ledger.map(([date, doc, dr, cr, bal], i) => (
+                  <tr key={`${date}${doc}${i}`}><TD className="text-muted">{date}</TD><TD className="font-semibold text-brand-700">{doc}</TD><TD right>{dr}</TD><TD right>{cr}</TD><TD right className="font-semibold">{bal}</TD></tr>
                 ))}
               </tbody>
             </Table>
+            {d.ledger.length === 0 ? <p className="px-4 py-6 text-center text-[13px] text-muted">No entries yet.</p> : null}
           </Card>
         </div>
       </div>
