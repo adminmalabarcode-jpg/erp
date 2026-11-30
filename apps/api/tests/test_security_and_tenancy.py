@@ -23,9 +23,9 @@ def test_health(client):
 
 
 def test_login_rules(tenant, client):
-    bad = client.post("/api/v1/auth/login", json={"tenant": tenant.slug, "email": f"owner@{tenant.slug}.test", "password": "wrong"})
+    bad = client.post("/api/v1/auth/login", json={"tenant": tenant.slug, "email": f"owner@{tenant.slug}.example.com", "password": "wrong"})
     assert bad.status_code == 401 and bad.json()["error"]["code"] == "UNAUTHORIZED"
-    other = client.post("/api/v1/auth/login", json={"tenant": "no-such-tenant", "email": f"owner@{tenant.slug}.test", "password": PASSWORD})
+    other = client.post("/api/v1/auth/login", json={"tenant": "no-such-tenant", "email": f"owner@{tenant.slug}.example.com", "password": PASSWORD})
     assert other.status_code == 401
     assert client.get("/api/v1/items").status_code == 401
     assert client.get("/api/v1/items", headers={"Authorization": "Bearer not-a-token"}).status_code == 401
@@ -81,7 +81,7 @@ def test_row_level_security_in_the_database(make_tenant):
 
 
 def test_permissions_are_enforced_server_side(tenant):
-    cashier = tenant.add_user(f"cashier@{tenant.slug}.test", "cashier")
+    cashier = tenant.add_user(f"cashier@{tenant.slug}.example.com", "cashier")
     supplier = tenant.party("SUP-P", "supplier")
     item = tenant.item("PERM-1")
     r = tenant.post("/purchase/grns", {"warehouse_id": str(tenant.main_wh), "supplier_id": supplier, "receipt_date": today(),

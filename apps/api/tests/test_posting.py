@@ -77,7 +77,7 @@ def test_not_enough_stock_rolls_back_everything(tenant):
 
 
 def test_credit_limit_needs_approval_by_someone_else(tenant):
-    manager = tenant.add_user(f"manager@{tenant.slug}.test", "branch_manager")
+    manager = tenant.add_user(f"manager@{tenant.slug}.example.com", "branch_manager")
     item = tenant.item("CRD-1", wholesale="1000")
     v = item["variants"][0]
     tenant.stock_in(v["id"], "10", "600")

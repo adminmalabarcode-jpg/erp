@@ -109,7 +109,7 @@ def make_tenant(client):
 
     def make() -> T:
         slug = f"t-{uuid.uuid4().hex[:10]}"
-        email = f"owner@{slug}.test"
+        email = f"owner@{slug}.example.com"
         with SessionLocal() as db, db.begin():
             nt = create_tenant(db, slug=slug, name=f"Tenant {slug}", company_name=f"{slug} Pvt Ltd", gstin=None,
                                owner_email=email, owner_name="Owner", owner_password=PASSWORD)
