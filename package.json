@@ -1,0 +1,10 @@
+{
+  "name": "universal-erp",
+  "private": true,
+  "workspaces": ["apps/*"],
+  "scripts": {
+    "dev": "npm run dev -w @universal-erp/web",
+    "build": "npm run build -w @universal-erp/web",
+    "typecheck": "npm run typecheck -w @universal-erp/web"
+  }
+}

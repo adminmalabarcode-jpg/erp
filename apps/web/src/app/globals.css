@@ -1,0 +1,36 @@
+@import "tailwindcss";
+
+/* Design tokens – Premium Light Enterprise (plan §14.1) */
+@theme {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+
+  --color-canvas: #f5f7fa;
+  --color-ink: #0f172a;
+  --color-muted: #475569;
+  --color-line: #e2e8f0;
+
+  --color-navy-950: #0b1b3a;
+  --color-navy-900: #13264d;
+  --color-navy-800: #1e3a8a;
+
+  --color-brand-50: #eff6ff;
+  --color-brand-100: #dbeafe;
+  --color-brand-600: #2563eb;
+  --color-brand-700: #1d4ed8;
+
+  --color-plat-950: #1e1b3a;
+  --color-plat-900: #2a2650;
+  --color-plat-800: #3b2f7a;
+  --color-plat-600: #7c3aed;
+  --color-plat-50: #f5f3ff;
+}
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-brand-600);
+  outline-offset: 2px;
+}
