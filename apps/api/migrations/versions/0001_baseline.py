@@ -56,7 +56,9 @@ def upgrade() -> None:
             raise exception 'journal entries cannot be deleted' using errcode = 'P0001';
           end if;
           if new.number <> old.number or new.entry_date <> old.entry_date or new.company_id <> old.company_id
-             or new.narration <> old.narration or not (old.status = 'posted' and new.status = 'reversed') then
+             or new.narration <> old.narration
+             or not ((old.status = 'posted' and new.status = 'reversed' and new.reversal_of_id is not distinct from old.reversal_of_id)
+                     or (new.status = old.status and old.reversal_of_id is null and new.reversal_of_id is not null)) then
             raise exception 'posted journal entries can only be marked reversed' using errcode = 'P0001';
           end if;
           return new;

@@ -27,11 +27,11 @@ def test_barcode_rules(tenant):
 
 
 def test_scan_variant_and_carton_barcode(tenant):
-    item = tenant.item("SCAN-1", packs=[{"unit_code": "CTN", "factor": "24", "barcode": "8901234560023"}])
+    item = tenant.item("SCAN-1", packs=[{"unit_code": "CTN", "factor": "24", "barcode": "8901234560020"}])
     v = item["variants"][0]
     hit = tenant.get(f"/items/barcode/{v['barcode']}").json()
     assert hit["variant_id"] == v["id"] and hit["factor"] == "1"
-    carton = tenant.get("/items/barcode/8901234560023").json()
+    carton = tenant.get("/items/barcode/8901234560020").json()
     assert carton["factor"] == "24.000" and carton["variant_id"] == v["id"]
 
 
