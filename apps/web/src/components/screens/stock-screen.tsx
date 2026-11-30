@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Main, SampleNote } from "@/components/shell/main";
 import { PageHeader } from "@/components/shell/page-header";
 import { Button } from "@/components/ui/button";
@@ -8,12 +8,13 @@ import { Card } from "@/components/ui/card";
 import { SearchBox, Select } from "@/components/ui/form";
 import { Tabs } from "@/components/ui/tabs";
 import { Table, TD, TH } from "@/components/ui/table";
-import { cn } from "@/lib/utils";
+import { num, useApi, type ApiBalance } from "@/lib/api";
+import { cn, inr } from "@/lib/utils";
 
 type Grid = [colour: string, swatch: string, qty: number[]][];
 type StockItem = { name: string; code: string; on: number; res: number; tr: number; val: string; sizes: string[]; grid: Grid };
 
-// Sample stock projection – replace with GET /api/v1/inventory/balances
+// Sample stock projection, shown until someone signs in (then GET /api/v1/inventory/balances)
 const DATA: StockItem[] = [
   { name: "Cotton Shirt", code: "SHR-001 · Men", on: 412, res: 48, tr: 24, val: "₹2,47,200", sizes: ["S", "M", "L", "XL", "XXL"], grid: [["White", "#FFFFFF", [22, 31, 4, 18, 9]], ["Sky Blue", "#BAE6FD", [14, 26, 19, 12, 3]], ["Black", "#111827", [30, 41, 35, 22, 16]]] },
   { name: "Slim Jeans", code: "JNS-014 · Men", on: 268, res: 20, tr: 0, val: "₹2,81,400", sizes: ["28", "30", "32", "34", "36"], grid: [["Indigo", "#3730A3", [12, 24, 6, 19, 8]], ["Black", "#111827", [9, 18, 22, 14, 5]]] },
@@ -23,6 +24,22 @@ const DATA: StockItem[] = [
   { name: "Linen Saree", code: "SAR-031 · Women", on: 42, res: 2, tr: 6, val: "₹67,000", sizes: ["Free"], grid: [["Beige", "#E7D7B1", [18]], ["Off-white", "#F5F5F0", [22]]] },
 ];
 
+const SWATCH: Record<string, string> = { white: "#FFFFFF", black: "#111827", red: "#DC2626", blue: "#2563EB", navy: "#1E3A8A", maroon: "#7F1D1D", green: "#16A34A", yellow: "#FACC15", grey: "#9CA3AF", gray: "#9CA3AF", beige: "#E7D7B1" };
+
+/** Group live balances (one row per SKU per warehouse) into the size × colour view. */
+function fromBalances(rows: ApiBalance[]): StockItem[] {
+  const byItem = new Map<string, ApiBalance[]>();
+  rows.forEach((r) => byItem.set(r.item, [...(byItem.get(r.item) ?? []), r]));
+  return Array.from(byItem, ([name, rs]) => {
+    const sizes = Array.from(new Set(rs.map((r) => r.size ?? "One size")));
+    const colours = Array.from(new Set(rs.map((r) => r.colour ?? "—")));
+    const grid: Grid = colours.map((c) => [c, SWATCH[c.toLowerCase()] ?? "#E2E8F0", sizes.map((z) => rs.filter((r) => (r.colour ?? "—") === c && (r.size ?? "One size") === z).reduce((t, r) => t + num(r.available), 0))]);
+    const on = rs.reduce((t, r) => t + num(r.on_hand), 0);
+    const av = rs.reduce((t, r) => t + num(r.available), 0);
+    return { name, code: `${new Set(rs.map((r) => r.sku)).size} SKUs · ${Array.from(new Set(rs.map((r) => r.warehouse))).join(", ")}`, on, res: on - av, tr: 0, val: inr(rs.reduce((t, r) => t + num(r.value), 0)), sizes, grid };
+  });
+}
+
 const cellTone = (v: number) => (v <= 5 ? "bg-red-100 text-red-800" : v <= 15 ? "bg-amber-100 text-amber-800" : "bg-green-100 text-green-800");
 
 type View = "stock" | "ledger" | "transfers" | "counts" | "reorder";
@@ -30,7 +47,9 @@ type View = "stock" | "ledger" | "transfers" | "counts" | "reorder";
 export function StockScreen() {
   const [sel, setSel] = useState(0);
   const [view, setView] = useState<View>("stock");
-  const d = DATA[sel];
+  const live = useApi<ApiBalance[]>("/inventory/balances");
+  const rows = useMemo(() => (live.data ? fromBalances(live.data) : DATA), [live.data]);
+  const d = rows[Math.min(sel, rows.length - 1)];
   return (
     <Main className="gap-[18px]">
       <PageHeader
@@ -61,7 +80,7 @@ export function StockScreen() {
               <tr><TH>Product</TH><TH>Variants</TH><TH right>On hand</TH><TH right>Reserved</TH><TH right>Available</TH><TH right>In transit</TH><TH right>Value</TH></tr>
             </thead>
             <tbody>
-              {DATA.map((r, i) => {
+              {rows.map((r, i) => {
                 const av = r.on - r.res;
                 return (
                   <tr key={r.code} className={i === sel ? "bg-brand-50" : undefined}>
@@ -83,16 +102,17 @@ export function StockScreen() {
             </tbody>
           </Table>
           <div className="flex items-center justify-between border-t border-slate-100 px-[18px] py-3 text-[13px] text-muted">
-            <span>Showing 1–6 of 412 products</span>
+            <span>{live.data ? `${rows.length} products` : "Showing 1–6 of 412 products"}</span>
             <div className="flex gap-1.5"><Button size="sm">Previous</Button><Button size="sm">Next</Button></div>
           </div>
         </Card>
 
         <Card as="aside" className="flex min-w-0 flex-[2_1_360px] flex-col gap-3.5 p-5">
+          {d ? (<>
           <div>
             <div className="text-xs font-semibold tracking-wide text-muted uppercase">Size × colour stock</div>
             <h2 className="mt-1 text-lg font-bold">{d.name} · {d.code.split(" ·")[0]}</h2>
-            <p className="mt-0.5 text-[13px] text-muted">Available pcs · Main Warehouse + Kochi Store</p>
+            <p className="mt-0.5 text-[13px] text-muted">{live.data ? "Available pcs · all warehouses" : "Available pcs · Main Warehouse + Kochi Store"}</p>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full border-separate border-spacing-1 text-center text-[13px]">
@@ -123,9 +143,11 @@ export function StockScreen() {
             <Button href="/inventory/transfers" className="flex-1">Transfer selected sizes</Button>
             <Button href="/purchase/requests" variant="primary" className="flex-1">Reorder low sizes</Button>
           </div>
+          </>) : <p className="text-[13px] text-muted">No stock yet. Post a goods receipt to bring items in.</p>}
         </Card>
       </div>
-      <SampleNote>Tap a product to see its size × colour matrix. Figures are sample data.</SampleNote>
+      {live.error ? <p role="alert" className="rounded-lg bg-red-50 px-3 py-2.5 text-[13px] text-red-800">{live.error.message}</p> : null}
+      {live.data ? null : <SampleNote>Tap a product to see its size × colour matrix. Figures are sample data.</SampleNote>}
     </Main>
   );
 }

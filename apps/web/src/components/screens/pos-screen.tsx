@@ -1,16 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type ChangeEvent, type KeyboardEvent } from "react";
+import { useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
 import { ChevronLeft, Minus, Plus, ScanBarcode, Shirt, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Pills } from "@/components/ui/tabs";
+import { api, ApiError, num, useApi, useLive, type ApiBalance, type ApiBranch, type ApiItem, type ApiPage, type ApiWarehouse } from "@/lib/api";
 import { cn, inr } from "@/lib/utils";
 
-type Product = { id: string; name: string; variant: string; barcode: string; price: number; stock: number; cat: string; tint: string };
+type Product = { id: string; name: string; variant: string; barcode: string; price: number; stock: number; cat: string; tint: string; tax?: number };
 
-// Sample catalogue – replace with GET /api/v1/products?pos=1
-const CATALOG: Product[] = [
+// Sample catalogue, shown until someone signs in to the API (then GET /items + /inventory/balances)
+const SAMPLE: Product[] = [
   { id: "p1", name: "Cotton Shirt", variant: "White · L", barcode: "8901234560016", price: 899, stock: 4, cat: "Men", tint: "#EFF6FF" },
   { id: "p2", name: "Slim Jeans", variant: "Indigo · 32", barcode: "8901234560023", price: 1499, stock: 6, cat: "Men", tint: "#EEF2FF" },
   { id: "p3", name: "Printed Kurti", variant: "Maroon · M", barcode: "8901234560047", price: 749, stock: 18, cat: "Women", tint: "#FDF2F8" },
@@ -24,18 +25,82 @@ const CATS = ["All", "Men", "Women", "Kids", "Uniforms", "Accessories"];
 const PAYS = ["Cash", "UPI", "Card", "Credit"];
 const GST_RATE = 0.05; // sample: inclusive GST, split CGST + SGST
 
+const TINTS = ["#EFF6FF", "#EEF2FF", "#FDF2F8", "#FEF9C3", "#FEF2F2", "#F0FDF4", "#FFF7ED", "#F1F5F9"];
+
+/** Live catalogue for the signed-in company: every variant of every active item, with stock in the counter warehouse. */
+function useLiveCatalog() {
+  const live = useLive();
+  const items = useApi<ApiPage<ApiItem>>("/items?limit=200");
+  const warehouses = useApi<ApiWarehouse[]>("/org/warehouses");
+  const branches = useApi<ApiBranch[]>("/org/branches");
+  const warehouse = warehouses.data?.find((w) => w.code === "STORE") ?? warehouses.data?.[0];
+  const balances = useApi<ApiBalance[]>(warehouse ? `/inventory/balances?warehouse_id=${warehouse.id}` : null);
+  const catalog = useMemo<Product[] | null>(() => {
+    if (!items.data || !balances.data) return null;
+    const stock = new Map(balances.data.map((b) => [b.sku, num(b.available)]));
+    return items.data.items
+      .filter((i) => i.status === "active")
+      .flatMap((i, n) =>
+        i.variants.map((v) => ({
+          id: v.id, name: i.name, variant: [v.colour, v.size].filter(Boolean).join(" · ") || v.sku, barcode: v.barcode ?? "",
+          price: num(i.mrp), stock: stock.get(v.sku) ?? 0, cat: i.category ?? "Other", tint: TINTS[n % TINTS.length], tax: num(i.tax_rate) / 100,
+        })),
+      );
+  }, [items.data, balances.data]);
+  const error = items.error ?? warehouses.error ?? branches.error ?? balances.error;
+  return { live, catalog, warehouse, branch: branches.data?.find((b) => b.id === warehouse?.branch_id) ?? branches.data?.[0], error, reload: balances.reload };
+}
+
 export function PosScreen() {
+  const liveData = useLiveCatalog();
+  const live = liveData.live;
+  const CATALOG = live ? (liveData.catalog ?? []) : SAMPLE;
+  const cats = live ? ["All", ...Array.from(new Set(CATALOG.map((p) => p.cat)))] : CATS;
+  const pays = live ? PAYS.filter((p) => p !== "Credit") : PAYS;
   const [cat, setCat] = useState("All");
   const [pay, setPay] = useState("Cash");
-  const [cart, setCart] = useState<Record<string, number>>({ p1: 2, p3: 1 });
+  const [cart, setCart] = useState<Record<string, number>>(live ? {} : { p1: 2, p3: 1 });
   const [scan, setScan] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const billRef = useRef<string | null>(null); // same reference on retry, so a bill is never posted twice
 
-  const add = (id: string, d: number) =>
+  const checkout = async () => {
+    if (!live) {
+      setMessage({ ok: true, text: "Demo only: sign in to post real bills." });
+      return;
+    }
+    if (!liveData.branch || !liveData.warehouse) return;
+    billRef.current ??= crypto.randomUUID();
+    setBusy(true);
+    setMessage(null);
+    try {
+      const inv = await api<{ number: string; grand_total: string }>("/sales/pos-checkout", {
+        body: {
+          client_ref: billRef.current, branch_id: liveData.branch.id, warehouse_id: liveData.warehouse.id, payment_mode: pay.toLowerCase(),
+          lines: Object.entries(cart).map(([variant_id, quantity]) => ({ variant_id, quantity: String(quantity) })),
+        },
+      });
+      billRef.current = null;
+      setCart({});
+      setMessage({ ok: true, text: `Bill ${inv.number} saved · ${inr(num(inv.grand_total))}` });
+      liveData.reload();
+    } catch (e) {
+      setMessage({ ok: false, text: e instanceof ApiError ? e.message : "Could not save the bill. Try again." });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const add = (id: string, d: number) => {
+    billRef.current = null; // the cart changed, so this is a new bill
+    setMessage(null);
     setCart((c) => {
       const next = { ...c, [id]: Math.max(0, (c[id] ?? 0) + d) };
       if (!next[id]) delete next[id];
       return next;
     });
+  };
 
   const onScan = () => {
     const hit = CATALOG.find((p) => p.barcode === scan.trim() || p.name.toLowerCase().includes(scan.trim().toLowerCase()));
@@ -45,8 +110,8 @@ export function PosScreen() {
 
   const lines = CATALOG.filter((p) => cart[p.id]);
   const gross = lines.reduce((t, p) => t + p.price * cart[p.id], 0);
-  const tax = Math.round(gross - gross / (1 + GST_RATE));
-  const count = Object.values(cart).reduce((a, b) => a + b, 0);
+  const tax = Math.round(lines.reduce((t, p) => t + (p.price * cart[p.id] - (p.price * cart[p.id]) / (1 + (p.tax ?? GST_RATE))), 0));
+  const count = lines.reduce((a, p) => a + cart[p.id], 0);
 
   return (
     <>
@@ -56,7 +121,7 @@ export function PosScreen() {
         </Link>
         <div className="flex flex-col">
           <span className="text-base font-bold text-white">POS · Counter 2</span>
-          <span className="text-xs text-slate-400">Kochi Branch · Session opened 9:02 AM · Cashier: Meera</span>
+          <span className="text-xs text-slate-400">{live ? `${liveData.branch?.name ?? "…"} · ${liveData.warehouse?.name ?? ""}` : "Kochi Branch · Session opened 9:02 AM · Cashier: Meera"}</span>
         </div>
         <div className="ml-auto flex flex-wrap gap-2 text-xs">
           {["F2 Search", "F4 Customer", "F6 Discount", "F8 Pay"].map((k) => (
@@ -84,7 +149,9 @@ export function PosScreen() {
             <span className="text-xs text-muted">Enter ↵ to add</span>
           </label>
 
-          <Pills label="Category" options={CATS.map((c) => ({ key: c, label: c }))} value={cat} onChange={setCat} />
+          {liveData.error ? <p role="alert" className="rounded-lg bg-red-50 px-3 py-2.5 text-[13px] text-red-800">{liveData.error.message}</p> : null}
+          {live && !liveData.catalog && !liveData.error ? <p className="text-[13px] text-muted">Loading items…</p> : null}
+          <Pills label="Category" options={cats.map((c) => ({ key: c, label: c }))} value={cat} onChange={setCat} />
 
           <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))" }}>
             {CATALOG.filter((p) => cat === "All" || p.cat === cat).map((p) => (
@@ -140,7 +207,7 @@ export function PosScreen() {
             <Row label="Items" value={String(count)} />
             <Row label="Subtotal" value={inr(gross - tax)} />
             <div className="flex justify-between"><span className="text-muted">Discount</span><button type="button" className="font-semibold text-brand-700">+ Add discount</button></div>
-            <Row label="GST 5% (CGST + SGST)" value={inr(tax)} />
+            <Row label={live ? "GST included (CGST + SGST)" : "GST 5% (CGST + SGST)"} value={inr(tax)} />
             <div className="flex items-baseline justify-between border-t border-dashed border-slate-300 pt-2">
               <span className="font-semibold">Total payable</span>
               <span className="text-[26px] font-bold">{inr(gross)}</span>
@@ -148,8 +215,8 @@ export function PosScreen() {
           </div>
 
           <div className="flex flex-col gap-2.5 px-4 py-3.5">
-            <div role="group" aria-label="Payment method" className="grid grid-cols-4 gap-2">
-              {PAYS.map((m) => (
+            <div role="group" aria-label="Payment method" className={cn("grid gap-2", pays.length === 4 ? "grid-cols-4" : "grid-cols-3")}>
+              {pays.map((m) => (
                 <button key={m} type="button" aria-pressed={pay === m} onClick={() => setPay(m)} className={cn("min-h-12 rounded-lg border-2 text-[13px] font-semibold", pay === m ? "border-brand-600 bg-brand-50" : "border-line bg-white")}>
                   {m}
                 </button>
@@ -157,10 +224,11 @@ export function PosScreen() {
             </div>
             <div className="flex gap-2.5">
               <Button size="lg">Hold</Button>
-              <Button size="lg" variant="primary" className="flex-1" disabled={!lines.length}>
-                Pay {inr(gross)} · {pay} (F8)
+              <Button size="lg" variant="primary" className="flex-1" disabled={!lines.length || busy} onClick={checkout}>
+                {busy ? "Saving…" : `Pay ${inr(gross)} · ${pay} (F8)`}
               </Button>
             </div>
+            {message ? <p role="status" className={cn("rounded-lg px-3 py-2 text-center text-[13px] font-semibold", message.ok ? "bg-green-50 text-green-800" : "bg-red-50 text-red-800")}>{message.text}</p> : null}
             <span className="text-center text-xs text-muted">Invoice prints on thermal printer · stock and journal post automatically</span>
           </div>
         </aside>
