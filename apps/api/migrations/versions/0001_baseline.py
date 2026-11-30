@@ -9,7 +9,7 @@ Later schema changes must be normal Alembic migrations (op.add_column, …), nev
 
 from alembic import op
 
-from app.models import TENANT_TABLES, Base
+from migrations.snapshot_0001 import TENANT_TABLES, Base  # frozen snapshot, not the live models
 
 revision = "0001"
 down_revision = None
