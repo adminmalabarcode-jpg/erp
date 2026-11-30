@@ -5,6 +5,9 @@ import { HUBS } from "@/lib/hubs";
 
 type Params = { params: Promise<{ module: string }> };
 
+// Static export: only the screens listed below exist.
+export const dynamicParams = false;
+
 export function generateStaticParams() {
   return Object.keys(HUBS).map((module) => ({ module }));
 }

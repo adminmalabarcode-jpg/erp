@@ -5,6 +5,9 @@ import { FEATURES } from "@/lib/features";
 
 type Params = { params: Promise<{ feature: string }> };
 
+// Static export: only the screens listed below exist.
+export const dynamicParams = false;
+
 export function generateStaticParams() {
   return Object.values(FEATURES)
     .filter((f) => f.module === "platform")

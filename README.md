@@ -17,6 +17,14 @@ npm run build      # production build
 npm run typecheck
 ```
 
+## Live preview (GitHub Pages)
+
+`.github/workflows/deploy-pages.yml` builds the app as a static site on every push to `main` and publishes it to
+GitHub Pages at `https://adminmalabarcode-jpg.github.io/erp/`.
+
+One-time setup: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+Pages on a private repository needs a paid GitHub plan; otherwise make the repository public.
+
 ## What's inside
 
 ```
